@@ -48,7 +48,7 @@ type Info struct {
 // that is this repo's own named failure shape being avoided rather than a
 // tidy-up: two constants that must agree about one manifest key is exactly what
 // `gc` was, and then `api`, and both times the two disagreed for milestones
-// with nothing to say so. A mod whose bindings come from a 2.1.24 description
+// with nothing to say so. A mod whose bindings come from a 2.1.28 description
 // and whose info.json declares "2.0" is refused by the loader at game start —
 // the worst place to learn it — and the reverse pairing loads and then calls
 // members by ids the running engine numbers differently. One source, so the
@@ -74,7 +74,7 @@ type Info struct {
 // with a 2.1.x pin is the GA shipping shape and is what `fklua init` writes.
 var DefaultFactorioVersion = majorMinor(DefaultAPIVersion)
 
-// majorMinor takes the "2.1" series out of a "2.1.24" build id. A string with
+// majorMinor takes the "2.1" series out of a "2.1.28" build id. A string with
 // fewer than two dotted components is returned unchanged: there is no series to
 // recover, and inventing one would be a guess.
 //

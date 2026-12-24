@@ -81,7 +81,7 @@ type Operator struct {
 func (o Operator) IsAttribute() bool { return o.ReadType != nil }
 
 // Members is every callable and readable thing on a class. It is the number the
-// project quotes -- 3816 across 157 classes at the 2.1.24 pin -- and operators
+// project quotes -- 3846 across 157 classes at the 2.1.28 pin -- and operators
 // are deliberately excluded from it, matching how Factorio's own documentation
 // counts.
 func (c Class) Members() int { return len(c.Methods) + len(c.Attributes) }
@@ -436,7 +436,7 @@ func (t *Type) UnmarshalJSON(b []byte) error {
 // overridable -- `[mod] factorio_version` and `--factorio-version` -- and every
 // in-game gate in scripts/ overrides it with the INSTALLED engine's series, for
 // the reason DefaultFactorioVersion's own comment gives.
-const DefaultAPIVersion = "2.1.24"
+const DefaultAPIVersion = "2.1.28"
 
 // ParseAPI decodes a runtime-api.json.
 //

@@ -34,7 +34,7 @@
 # Every function here needs FACTORIO set to the binary. Source this file after
 # the FACTORIO= line the scripts already have.
 
-# factorio_version_triple prints the installed engine's full version: "2.1.24".
+# factorio_version_triple prints the installed engine's full version: "2.1.28".
 #
 # `factorio --version` prints several "Version:" lines -- the build, then the
 # save format, then the map input version -- so the first one is the only one
@@ -43,7 +43,7 @@
 factorio_version_triple() {
   local line
   line="$("$FACTORIO" --version 2>/dev/null | head -1)"
-  # "Version: 2.1.24 (build 87808, mac-arm64, steam)"
+  # "Version: 2.1.28 (build 88205, mac-arm64, steam)"
   line="${line#Version: }"
   line="${line%% *}"
   case "$line" in

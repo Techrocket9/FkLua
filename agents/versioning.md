@@ -19,7 +19,7 @@ Two version axes, and only one of them moves:
 
 Two consequences, and both have already cost something:
 
-- **The default pin is the general-availability release** (2.1.24 since 2026-11-05, when stable moved to the 2.1 series; 2.0.77 before that), not the newest description committed. A default is what an author who pinned nothing ships to players. This machine's in-game gates package with the INSTALLED engine's series whatever the pin is — see `scripts/lib-engine.sh`, which is the one place that derivation lives — and they ran on the 2.1.24 install the day the pin moved.
+- **The default pin is the general-availability release** (2.1.28 since 2026-12-24; 2.1.24 from 2026-11-05, when stable moved to the 2.1 series; 2.0.77 before that), not the newest description committed. A default is what an author who pinned nothing ships to players. This machine's in-game gates package with the INSTALLED engine's series whatever the pin is — see `scripts/lib-engine.sh`, which is the one place that derivation lives — and they ran on the matching install both days the pin moved within 2.1.
 - **A run-time floor is not a pin floor.** fkipc requires an engine of 2.1.14 or newer and gates on `helpers.game_version`, so a GA-pinned mod gets the whole library on a newer engine with no rebuild and no repin. Every member it calls is in the 2.0.77 description.
 
 **And moving the pin is a BUILD-IDENTITY change, not only a bindings change.** `fklua mod` folds the resolved `--api` version into the build stamp a save records (`cmd/fklua`'s `buildID`; the construction is in [`agents/guests.md`](agents/guests.md), "Recompiling, and `fk_migrate`"), so repackaging the same wasm against a new pin fails `same_build()` and the load takes the rebuilt-guest path. That is the point rather than a cost: member, event and define ids are dense sorted indices over one version's set, so a pin bump shifts them wholesale, and the packaged tables reach into the guest heap — a cached buffer's size comes out of the packaged event table, a cached define id is a per-build number. Before 2026-08-07 the stamp hashed the wasm alone and those two packages shared one identity. **So a pin bump costs a guest its heap, exactly as a recompile does** — which is what `api diff`'s classification is for, and one more reason to bump deliberately rather than incidentally.
@@ -408,6 +408,8 @@ make test                                    # sdk/go and cargo legs included
 
 **The 2.0.77 → 2.1.24 move found five such couplings, and each was a NUMBER written into a test rather than a shape.** A dispatch test hard-coded a 4-byte argument for `remove_section` (2.1 types the index as `LogisticSectionIndex`, a `uint8`); the index-verdict gate called `LuaFluidBox`'s row stale because 2.1 retired its operator, though a project pinned to 2.0.77 still reads it; the index-assign test needed that same operator; the multi-return test expected 13 (2.1.24 has 14); the docs test expected `add`'s 21 variant groups (22). Each now DERIVES its number from the description, or, where the shape exists in one description only, names that description, which is the cure step 6 already prescribes. And `internal/guest`'s `api check` fixture needed a member the new default has and 2.1.12 lacks, which its own failure message said in as many words.
 
+**The 2.1.24 → 2.1.28 move found none**: one new `operatorsByVersion` row and the prose above, and every other host-side test passed on the regenerated bindings.
+
 **7. And when GA itself moves to 2.1.x**, this whole recipe applies and **fkipc needs nothing**. It did on 2026-11-05, when 2.1.24 became the stable release, and the pin followed it. Its floor is on the ENGINE and is read from `helpers.game_version` at run time; it has never been a statement about the pin, and `MinEngineVersion` does not move because a description did.
 
 ## Moving the current 2.1.x, which is NOT moving the default pin
@@ -469,7 +471,7 @@ Two things about the PRs it opens are worth knowing before reviewing one. **ci.y
 ## `fklua docs` — **built**
 
 ```sh
-fklua docs --lang go   -o docs/     # 4915 members, ~1.1 MB of markdown at the 2.1.24 pin
+fklua docs --lang go   -o docs/     # 4955 members, ~1.1 MB of markdown at the 2.1.28 pin
 fklua docs --lang rust -o docs/
 ```
 

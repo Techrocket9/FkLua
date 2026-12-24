@@ -57,6 +57,6 @@ The whole picture, the tuning knobs and the opt-out are in [memory.md](memory.md
 Not everything above can be checked, but some of it is:
 
 - **Determinism across two runs** is scriptable, and it is the cheapest real check there is: create a map, benchmark it twice, compare Factorio's own script checksums. The recipe is in [verifying.md](verifying.md).
-- **Pruning** is reported at package time. If the build says it is shipping all of the pin's event descriptors (229 at the default 2.1.24 pin), an id was not constant.
+- **Pruning** is reported at package time. If the build says it is shipping all of the pin's event descriptors (229 at the default 2.1.28 pin), an id was not constant.
 - **A guest built against different bindings** than the tables packaged beside it is refused (the API pin) or named on stderr (the ABI signature). See [factorio-api.md](factorio-api.md).
 - **Lua's own limits** are checked when you package rather than left for your users. See [lua-limits.md](lua-limits.md).

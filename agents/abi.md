@@ -1,14 +1,14 @@
 # The host-call ABI
 
-How a guest reaches Factorio's 3816 API members (at the default 2.1.24 pin; 3283 at 2.0.77). **Read before touching `runtime/lua/fk_abi.lua` or the binding generator.**
+How a guest reaches Factorio's 3846 API members (at the default 2.1.28 pin; 3283 at 2.0.77). **Read before touching `runtime/lua/fk_abi.lua` or the binding generator.**
 
 Read `CLAUDE.md` first — Invariant A is the contract every value crossing this boundary obeys.
 
-**Status: reachable end to end, and verified in Factorio 2.0.77 and, at the 2.1.24 pin, in 2.1.24.** The handle table, dispatch, all three marshalling tiers, event dispatch, the generator, the Go bindings and the `control.lua` wiring are built and tested.
+**Status: reachable end to end, and verified in Factorio 2.0.77 and, each at its own pin, in 2.1.24 and 2.1.28.** The handle table, dispatch, all three marshalling tiers, event dispatch, the generator, the Go bindings and the `control.lua` wiring are built and tested.
 
-Not built: the guest-side **C** bindings. At the default 2.1.24 pin the host carries **4920 of 4925** member entries; the 5 it does not are three callback parameters and two variadics (`LuaRemote::call`, and `LuaDebugAdapter::print`, which 2.1 added) — **and three of those five are reachable now, through a seam rather than a binding: see "The callback seam" below.** **5 are deferred on each of the Go and Rust sides**, every one of them taking a Lua function, which no guest can construct -- listed under `go_deferrals_by_reason` and `rust_deferrals_by_reason` in the census and printed IN FULL by `fklua gen-bindings` since the campaign found two gaps hiding in the fourteen groups the headline never named — and every one of them is reachable from Lua.
+Not built: the guest-side **C** bindings. At the default 2.1.28 pin the host carries **4960 of 4965** member entries; the 5 it does not are three callback parameters and two variadics (`LuaRemote::call`, and `LuaDebugAdapter::print`, which 2.1 added) — **and three of those five are reachable now, through a seam rather than a binding: see "The callback seam" below.** **5 are deferred on each of the Go and Rust sides**, every one of them taking a Lua function, which no guest can construct -- listed under `go_deferrals_by_reason` and `rust_deferrals_by_reason` in the census and printed IN FULL by `fklua gen-bindings` since the campaign found two gaps hiding in the fourteen groups the headline never named — and every one of them is reachable from Lua.
 
-**Every count in this file is PER PIN, and the pin is a build-time axis.** The status counts above and the table below are 2.1.24's, which is the general-availability release and therefore the default since 2026-11-05; counts further down were taken while 2.0.77 was the default and are 2.0.77's unless they name another pin. At 2.0.77 the bindings cover **4,268 of 4,273**. Take a number from `api/<version>/census.json` rather than from here, and if you move the default pin, `agents/versioning.md`'s "Moving the default pin" lists every row below that has to move with it.
+**Every count in this file is PER PIN, and the pin is a build-time axis.** The status counts above and the table below are 2.1.28's, which is the general-availability release and therefore the default since 2026-12-24; counts further down were taken while 2.0.77 was the default and are 2.0.77's unless they name another pin. At 2.0.77 the bindings cover **4,268 of 4,273**. Take a number from `api/<version>/census.json` rather than from here, and if you move the default pin, `agents/versioning.md`'s "Moving the default pin" lists every row below that has to move with it.
 
 The count includes **310 `MemberGetEq` entries** (282 at 2.0.77), the host-side string predicate described below: a third member KIND, one per plain-string attribute. And **9 class-operator entries** (11 at 2.0.77, where `LuaFluidBox` still had its pair) under three more kinds — `M.IDX`, `M.LEN`, `M.SELF` — which are Lua's `obj[k]`, `#obj` and `obj(...)`. See "Class operators" below. And **3 `M.GFUNC` entries**, which are on no class at all: `log`, `localised_print` and `table_size`. See "The three global functions".
 
@@ -18,24 +18,24 @@ The count includes **310 `MemberGetEq` entries** (282 at 2.0.77), the host-side 
 
 ## What the API actually looks like
 
-Counted from `api/2.1.24/runtime-api.json`, and pinned by `api/2.1.24/census.json` so these do not quietly stop being true (the 2.0.77 column is the same count at the previous default):
+Counted from `api/2.1.28/runtime-api.json`, and pinned by `api/2.1.28/census.json` so these do not quietly stop being true (the 2.0.77 column is the same count at the last 2.0 default):
 
-| | 2.1.24 | 2.0.77 |
+| | 2.1.28 | 2.0.77 |
 |---|---|---|
 | classes | 157 | 148 |
-| members | **3816** — 1042 methods + 2774 attributes | 3283 — 960 + 2323 |
-| calling convention | 928 positional, 114 `takes_table` | 852, 108 |
+| members | **3846** — 1054 methods + 2792 attributes | 3283 — 960 + 2323 |
+| calling convention | 938 positional, 116 `takes_table` | 852, 108 |
 | events | 229 | 219 |
-| concepts | 496 — 347 table-shaped, 46 pure string enums | 420 — 283, 41 |
+| concepts | 497 — 347 table-shaped, 47 pure string enums | 420 — 283, 41 |
 | defines | 62, of which 4 nest | 60, of which 4 nest |
 | global objects | 9 | 9 |
 | operators | 9, and **7 are attribute-shaped** (`__index`, `__len`) | 11, and 9 |
 | methods with variant groups | 5 — but **55 CONCEPTS** have them too; see below | 4, and 55 |
-| **subclass-restricted methods** | **192** | 184 |
+| **subclass-restricted methods** | **194** | 184 |
 
 Two of those need saying out loud because a generator that misses them produces bindings that fail only at runtime:
 
-- **`subclasses` is not decoration.** 192 methods are restricted to certain concrete classes (184 at 2.0.77). A member listed on an abstract base that carries a `subclasses` list does *not* exist on every child.
+- **`subclasses` is not decoration.** 194 methods are restricted to certain concrete classes (184 at 2.0.77). A member listed on an abstract base that carries a `subclasses` list does *not* exist on every child.
 - **Classes inherit.** `parent` is set on many of them, and a member reached through a parent appears in neither the child's method list nor its attribute list.
 
 `storage` is **not** a global object and has no handle: it is a plain table the engine serializes, not a LuaObject. The nine that do exist are `commands`, `game`, `helpers`, `prototypes`, `rcon`, `remote`, `rendering`, `script`, `settings`.
@@ -518,7 +518,7 @@ A failed element frees the block it was writing into, the same rule `encode_rets
 
 `fklua gen-bindings` writes `guest/go/fkapi/fkapi.go` and `guest/rust/fkapi/src/api.rs`, committed as golden files so a regeneration is a reviewable diff. `--check` is the CI gate: a stale checkout is a build failure, not a method a mod author finds missing.
 
-**4915 of 4920 members bound (99.90%), 5 deferred** at the default 2.1.24 pin (4,268 of 4,273 at 2.0.77) — plus **282 `Into` variants**, which are second bindings over members already counted rather than members of their own. Scalars, strings, handles, optionals, structs, arrays, dictionaries, tier-2 dynamic values, **an array field inside a struct**, and containers nested to any depth. (The 4160/27 this line read until the nested-container round is the number the ports round left behind, and it is the shape of the history below rather than the state now.)
+**4955 of 4960 members bound (99.90%), 5 deferred** at the default 2.1.28 pin (4,268 of 4,273 at 2.0.77) — plus **283 `Into` variants**, which are second bindings over members already counted rather than members of their own. Scalars, strings, handles, optionals, structs, arrays, dictionaries, tier-2 dynamic values, **an array field inside a struct**, and containers nested to any depth. (The 4160/27 this line read until the nested-container round is the number the ports round left behind, and it is the shape of the history below rather than the state now.)
 
 **Both backends, to the member id, since 2026-08-03.** Rust was at 4140/47 for four milestones while Go moved to 4160/27, and every one of the twenty was a branch the Rust generator had not grown rather than a shape Rust could not express. What closed it is the ports round, and what keeps it closed is the census: `rust_members_bound`, `rust_members_deferred`, `rust_deferrals_by_reason`, `rust_members_inherited`, `rust_event_payload_structs` and `rust_define_accessors` sit beside their Go twins in one committed file, so a feature added to one backend and not the other is a diff rather than something four mod authors report independently. *Enforced by `TestBothBackendsBindTheSameMembers`, which compares the counts AND the member id sets — a missing member and an extra one cancel in a total.*
 
@@ -1226,7 +1226,7 @@ Each entry carries `argsize`/`retsize` because the guest needs them to reserve a
 
 ### A mod ships the members it calls, not the API
 
-The full table is **~1.1 MB for 4,920 members** at the default 2.1.24 pin, and was ~890 KB for 4,262 at 2.0.77. Putting that in every mod would make a guest that calls five members carry more than four thousand it never touches — in every save, in every download, and in Factorio's parse time at load. Measured at 2.0.77: **914,006 bytes for the whole API and its event table, 860,332 for the member table alone, and 2,513 for five members.** The same three numbers at the 2.1.14 pin are **1,100,428 / 1,044,482 / 1,902**, and at the 2.1.24 pin **1,134,115 / 1,072,023 / 1,421** — the table scales with the description, so quote the pin with the number.
+The full table is **~1.1 MB for 4,960 members** at the default 2.1.28 pin, and was ~890 KB for 4,262 at 2.0.77. Putting that in every mod would make a guest that calls five members carry more than four thousand it never touches — in every save, in every download, and in Factorio's parse time at load. Measured at 2.0.77: **914,006 bytes for the whole API and its event table, 860,332 for the member table alone, and 2,513 for five members.** The same three numbers at the 2.1.14 pin are **1,100,428 / 1,044,482 / 1,902**, and at the 2.1.24 pin **1,134,115 / 1,072,023 / 1,421** — the table scales with the description, so quote the pin with the number.
 
 **The five-member figure said 1,288 until the fkipc closeout and the origin of that number is unknown**, which is worth one sentence rather than a quiet edit. It was not any committed pin measured the way `TestAPrunedTableIsTiny` measures it — the same five member ids rendered as 1,359 B at 2.0.77, 1,624 at 2.1.12 and 1,902 at 2.1.14, and the first of those was the default rather than a coincidence — and it is not a units or an events-table difference either. **And 1,359 is 2,513 at that same pin since the index-assign round, which is worth knowing before anyone reads the figure as a trend**: the test names five member IDS, ids are dense sorted indices, and two members inserted mid-table make the same five ids name five different members. It is a fact about which five, not about the table; read it as an order of magnitude against the 860 KB, which is what it is for. The two halves of the old sentence were also measured through different functions, which is the likelier shape of the mistake: the whole-API number is `LuaSourceWith` (members plus events) and the five-member one was `LuaSource`. Both numbers above now come from that one test's own log line, which is where a reader should take them from.
 

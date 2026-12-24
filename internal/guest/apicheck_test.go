@@ -36,7 +36,7 @@ import (
 // the control would have gone on "passing" on misresolved ids, which was not.
 // Named from the constant now, so the two cannot drift apart again.
 //
-// The direction is a DOWNGRADE from the 2.1.24 pin to 2.1.12; it was an
+// The direction is a DOWNGRADE from the 2.1.28 pin to 2.1.12; it was an
 // upgrade while the default pin was 2.0.77 and a downgrade before that, while
 // the default was 2.1.14. The machinery is direction-agnostic -- "does this
 // guest still work on 2.1.12" is the same cross-reference as "will it survive
