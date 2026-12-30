@@ -213,21 +213,3 @@ func TestAMismatchedModuleContributesNothing(t *testing.T) {
 		t.Errorf("a nil module resolved %d positions", len(got))
 	}
 }
-
-// comp_dir cleanup, which is what turns a build-machine path into one an author
-// recognises -- and which must never fire on a path that merely looks similar.
-func TestCompDirRelativePaths(t *testing.T) {
-	for _, tc := range []struct{ dir, path, want string }{
-		{"/rustc/8bab26f", "/rustc/8bab26f/library/core/src/option.rs", "library/core/src/option.rs"},
-		{"/work/guest/rust/", "/work/guest/rust/mymod/src/lib.rs", "mymod/src/lib.rs"},
-		{"/work/guest", "/work/guest-other/src/lib.rs", "/work/guest-other/src/lib.rs"},
-		{"", "/anywhere/main.go", "/anywhere/main.go"},
-		{"/work", "/work", "/work"},
-		{"/work", "", ""},
-	} {
-		c := &cuState{compDir: tc.dir}
-		if got := c.clean(tc.path); got != tc.want {
-			t.Errorf("comp_dir %q, path %q: got %q, want %q", tc.dir, tc.path, got, tc.want)
-		}
-	}
-}

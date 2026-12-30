@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Techrocket9/fklua/internal/debugmap/dwarftest"
 	"github.com/Techrocket9/fklua/internal/factorio"
 )
 
@@ -276,6 +277,94 @@ func TestTheZipCarriesTheSameMapAsTheDirectory(t *testing.T) {
 	t.Errorf("the archive has no %s", name)
 }
 
+// NOTHING IN A PACKAGED MOD SAYS WHERE IT WAS BUILT. Both modules, in both
+// languages, as a directory and as an archive, and every file rather than the
+// two maps: a mod goes to every player, and the path of a source file names the
+// developer's account and how they keep their work.
+//
+// The guests carry the paths a real toolchain writes, with an invented home.
+//
+// Red proof: have sourceLines keep the file DWARF names instead of passing it
+// through pathNames, and both maps are reported in both languages.
+func TestAPackagedModCarriesNoBuildMachinePath(t *testing.T) {
+	const goHome, rustHome = "/home/dev/code/secret-worktree", `C:\Users\dev\secret-worktree`
+	golang := func(export string) []byte {
+		return dwarftest.Module(dwarftest.Unit{Name: "<unknown>", Producer: "TinyGo", Funcs: []dwarftest.Func{
+			{Name: "main.hook#wasmexport", File: goHome + "/guest/go/main.go", Line: 7, Export: export},
+			{Name: "example.com/lib.F", File: "/home/dev/go/pkg/mod/example.com/lib@v1.2.3/f.go", Line: 8},
+			{Name: "runtime.alloc", File: "/opt/homebrew/Cellar/tinygo/0.41.1/src/runtime/gc.go", Line: 9},
+			{Name: "stray", File: goHome + "/gen/stray.go", Line: 10},
+		}})
+	}
+	rust := func(export string) []byte {
+		return dwarftest.Module(
+			dwarftest.Unit{Name: `guest\src\lib.rs/@/guest.0123456789abcdef-cgu.0`, CompDir: rustHome,
+				Producer: "clang LLVM (rustc version 1.97.1)", Funcs: []dwarftest.Func{
+					{Name: "hook", File: `guest\src\lib.rs`, Line: 7, Export: export, LineTable: true},
+					{Name: "stray", File: rustHome + `-other\stray.rs`, Line: 10, LineTable: true},
+				}},
+			dwarftest.Unit{Name: rustHome + `-lib\src\lib.rs/@/lib.0123456789abcdef-cgu.0`, CompDir: rustHome + "-lib",
+				Producer: "clang LLVM (rustc version 1.97.1)", Funcs: []dwarftest.Func{
+					{Name: "lib_f", File: `src\lib.rs`, Line: 8, LineTable: true},
+				}})
+	}
+	// What must not appear, in either separator and through JSON's escaping.
+	leaks := []string{"/home/", "/Users/", `Users\`, "/opt/", "C:", "secret-worktree"}
+
+	for _, tc := range []struct {
+		lang  string
+		guest func(export string) []byte
+		want  []string
+	}{
+		{"go", golang, []string{"main.go", "example.com/lib@v1.2.3/f.go", "tinygo/src/runtime/gc.go", ".../stray.go"}},
+		{"rust", rust, []string{"guest/src/lib.rs", ".../stray.rs", "lib/src/lib.rs"}},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			src := t.TempDir()
+			control, data := filepath.Join(src, "control.wasm"), filepath.Join(src, "data.wasm")
+			for path, body := range map[string][]byte{
+				control: tc.guest("fk_on_init"), data: tc.guest("fk_data"),
+			} {
+				if err := os.WriteFile(path, body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := t.TempDir()
+			for _, form := range [][]string{nil, {"--zip"}} {
+				if err := runMod(append([]string{control, "--data-module", data, "--name", "a-mod",
+					"--version", "0.1.0", "--author", "someone", "-o", out}, form...)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tree := readTree(t, filepath.Join(out, "a-mod_0.1.0"))
+			for name, body := range readZip(t, filepath.Join(out, "a-mod_0.1.0.zip")) {
+				tree["zip:"+name] = body
+			}
+			for name, body := range tree {
+				for _, leak := range leaks {
+					if i := strings.Index(body, leak); i >= 0 {
+						t.Errorf("%s says %q", name, body[i:min(len(body), i+60)])
+					}
+				}
+			}
+			// And still says something: a map with its sources gone is clean too.
+			for _, name := range []string{factorio.MapFile, factorio.DataMapFile} {
+				var m mapDoc
+				if err := json.Unmarshal([]byte(tree[name]), &m); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				var got []string
+				for _, f := range m.Functions {
+					got = append(got, f.Src)
+				}
+				if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+					t.Errorf("%s names\n  %q\nwant\n  %q", name, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // THE SCAFFOLDED RELEASE PROFILE CARRIES THE DEBUG KEY, and it is the same key
 // this repository's own guest workspace carries.
 //
@@ -324,6 +413,30 @@ func readTree(t *testing.T, dir string) map[string]string {
 			continue
 		}
 		out[e.Name()] = mustRead(t, filepath.Join(dir, e.Name()))
+	}
+	return out
+}
+
+// readZip is readTree for an archive, keyed by the name inside it.
+func readZip(t *testing.T, path string) map[string]string {
+	t.Helper()
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	out := map[string]string{}
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f.Name] = string(body)
 	}
 	return out
 }

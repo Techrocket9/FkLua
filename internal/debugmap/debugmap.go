@@ -22,7 +22,6 @@ import (
 	"debug/dwarf"
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/Techrocket9/fklua/internal/luagen"
 	"github.com/Techrocket9/fklua/internal/wasm"
@@ -62,6 +61,10 @@ type Func struct {
 	// both are known and the line is non-zero: a file with line 0 is DWARF
 	// saying "somewhere in here", which is not something to put in front of a
 	// reader as a location.
+	//
+	// Src NAMES a file rather than locating one, and never carries a path from
+	// the machine that built the guest: this document ships in the mod. See
+	// pathNames for the spellings.
 	Src  string `json:"src,omitempty"`
 	Line int    `json:"line,omitempty"`
 }
@@ -160,6 +163,7 @@ func sourceLines(m *wasm.Module) map[uint32]srcLine {
 	}
 
 	out := map[uint32]srcLine{}
+	names := newPathNames()
 	r := d.Reader()
 	var cu *cuState
 	for {
@@ -173,10 +177,15 @@ func sourceLines(m *wasm.Module) map[uint32]srcLine {
 		switch e.Tag {
 		case dwarf.TagCompileUnit:
 			cu = newCU(d, e)
+			names.unit(e)
 			continue
 		case dwarf.TagSubprogram:
 		default:
 			continue
+		}
+		if cu != nil && cu.tinygo {
+			name, _ := e.Val(dwarf.AttrName).(string)
+			names.function(name, cu.declFile(e))
 		}
 		low, hasLow := e.Val(dwarf.AttrLowpc).(uint64)
 		if !hasLow || cu == nil {
@@ -194,6 +203,12 @@ func sourceLines(m *wasm.Module) map[uint32]srcLine {
 		if sl, ok := cu.position(e, low); ok {
 			out[idx] = sl
 		}
+	}
+	// Only now, because a file is named from what the whole binary says and the
+	// unit that explains a directory may come after the one that uses it.
+	for idx, sl := range out {
+		sl.file = names.of(sl.file)
+		out[idx] = sl
 	}
 	return out
 }
@@ -229,7 +244,8 @@ func load(m *wasm.Module) (*dwarf.Data, bool) {
 }
 
 // cuState is one compilation unit and the two things a position needs from it:
-// its file table and its line program.
+// its file table and its line program. tinygo says the unit's function names
+// are Go's, which is what lets pathNames read import paths out of them.
 //
 // The line reader is built once per unit and reused. dwarf.LineReader.SeekPC
 // rewinds on its own when asked for an earlier address, so one reader answers
@@ -237,14 +253,15 @@ func load(m *wasm.Module) (*dwarf.Data, bool) {
 // line program each time, which on a real guest is thousands of redundant
 // passes.
 type cuState struct {
-	compDir string
-	files   []*dwarf.LineFile
-	lr      *dwarf.LineReader
+	tinygo bool
+	files  []*dwarf.LineFile
+	lr     *dwarf.LineReader
 }
 
 func newCU(d *dwarf.Data, e *dwarf.Entry) *cuState {
 	cu := &cuState{}
-	cu.compDir, _ = e.Val(dwarf.AttrCompDir).(string)
+	producer, _ := e.Val(dwarf.AttrProducer).(string)
+	cu.tinygo = producer == "TinyGo"
 	if lr, err := d.LineReader(e); err == nil && lr != nil {
 		cu.lr = lr
 		cu.files = lr.Files()
@@ -252,7 +269,18 @@ func newCU(d *dwarf.Data, e *dwarf.Entry) *cuState {
 	return cu
 }
 
-// position answers where a subprogram was declared.
+// declFile is the file a subprogram's DW_AT_decl_file names, as the toolchain
+// wrote it, and empty when there is none.
+func (c *cuState) declFile(e *dwarf.Entry) string {
+	df, ok := e.Val(dwarf.AttrDeclFile).(int64)
+	if !ok || df < 0 || int(df) >= len(c.files) || c.files[df] == nil {
+		return ""
+	}
+	return c.files[df].Name
+}
+
+// position answers where a subprogram was declared, in the toolchain's own
+// spelling of the path.
 //
 // DW_AT_decl_file / DW_AT_decl_line first, because they are the declaration
 // itself. When they are absent -- which is the whole of a Rust
@@ -261,11 +289,9 @@ func newCU(d *dwarf.Data, e *dwarf.Entry) *cuState {
 // to, which lands on the signature or the first statement. That fallback is
 // what makes a line-tables-only guest carry source positions at all.
 func (c *cuState) position(e *dwarf.Entry, low uint64) (srcLine, bool) {
-	if df, ok := e.Val(dwarf.AttrDeclFile).(int64); ok {
+	if file := c.declFile(e); file != "" {
 		if dl, ok := e.Val(dwarf.AttrDeclLine).(int64); ok && dl > 0 {
-			if df >= 0 && int(df) < len(c.files) && c.files[df] != nil {
-				return srcLine{c.clean(c.files[df].Name), int(dl)}, true
-			}
+			return srcLine{file, int(dl)}, true
 		}
 	}
 	if c.lr == nil {
@@ -275,27 +301,5 @@ func (c *cuState) position(e *dwarf.Entry, low uint64) (srcLine, bool) {
 	if err := c.lr.SeekPC(low, &le); err != nil || le.File == nil || le.Line <= 0 {
 		return srcLine{}, false
 	}
-	return srcLine{c.clean(le.File.Name), le.Line}, true
-}
-
-// clean makes a DWARF path readable where it can and leaves it alone where it
-// cannot.
-//
-// A path under the unit's compilation directory is emitted relative to it,
-// which is what turns a build-machine absolute path into the project-relative
-// one an author recognises. Measured: a Rust guest's own sources become
-// "<crate>/src/lib.rs" and the standard library becomes
-// "library/core/src/option.rs" (rustc compiles it with comp_dir "/rustc/<hash>").
-// A TinyGo guest's units carry a comp_dir the source paths are not under, so
-// its paths stay as DWARF wrote them, absolute. Rewriting further would mean
-// guessing, and a guessed path is worse than a long one.
-func (c *cuState) clean(p string) string {
-	if p == "" || c.compDir == "" {
-		return p
-	}
-	dir := strings.TrimSuffix(c.compDir, "/")
-	if rest, ok := strings.CutPrefix(p, dir+"/"); ok && rest != "" {
-		return rest
-	}
-	return p
+	return srcLine{le.File.Name, le.Line}, true
 }

@@ -131,7 +131,26 @@ Read one field before anything else and ignore fields you do not know: `fklua_ma
 
 `src` and `line` come from the guest's DWARF and appear together or not at all. A Go guest built with the flags the scaffold documents ships DWARF already. A Rust guest ships it because the scaffolded release profile sets `debug = "line-tables-only"`. A guest built without debug information still gets a map, with names and line ranges and no source positions, which is the guaranteed baseline: reading debug information is best effort and never fails a packaging.
 
-The file is a few percent of the module it sits beside (12,429 bytes against 373,295 on the scaffolded Go guest, and the share falls as a guest grows, since an entry costs a couple of hundred bytes however large the function is) and the same input produces the same bytes, so a `--zip` archive stays reproducible. `fklua mod --no-map` leaves it out, along with the data module's `fk_data_module.map.json`; nothing else about the package changes.
+`src` names a file and does not locate one. The map ships in the mod, so it never carries a path from the machine that built the guest. A file is named by the module it belongs to and its path inside that module, the way `go build -trimpath` writes it:
+
+| `src` | what it is |
+|---|---|
+| `main.go` | your own guest's `package main`, whose files go by name alone because the binary does not record that package's import path |
+| `example.com/my-mod/guest/plan/plan.go` | any other Go package, by import path |
+| `example.com/lib@v1.2.3/lib.go` | a Go package from the module cache, with the version it was built from |
+| `strconv/itoa.go` | Go's standard library |
+| `tinygo/src/runtime/gc_blocks.go` | TinyGo's own runtime, its replacements for standard packages and its C library |
+| `my-mod-guest/src/lib.rs` | a crate in your Rust workspace, by its path in the workspace |
+| `fkgc/src/heap.rs` | a Rust crate reached by a path dependency from outside the workspace, by crate name |
+| `itoa@1.0.11/src/lib.rs`, `lib@19992c9/src/lib.rs` | a crate from a registry, or a repository cargo checked out, with the version or commit |
+| `library/core/src/option.rs` | Rust's standard library |
+| `.../gen.rs` | a file nothing in the binary attributes to a module, cut to its name |
+
+Each name is read out of the guest and none of it from the machine doing the packaging, so the same wasm gives the same map anywhere, and a Go guest built in two different directories gives the same map from both.
+
+That covers the maps. A **Rust** guest can still carry build paths in its generated Lua, because `panic!`, indexing and `unwrap` compile the source path of the call into the program's own data, debug information or not. Paths inside your workspace are relative already; those of a crate outside it, such as an FkLua checkout or a cargo cache, are absolute. `RUSTFLAGS` with one `--remap-path-prefix=FROM=TO` for each such directory replaces them when the guest is built. A Go guest carries none.
+
+The file is a few percent of the module it sits beside (9,213 bytes against 372,203 on the scaffolded Go guest, and the share falls as a guest grows, since an entry costs a couple of hundred bytes however large the function is) and the same input produces the same bytes, so a `--zip` archive stays reproducible. `fklua mod --no-map` leaves it out, along with the data module's `fk_data_module.map.json`; nothing else about the package changes.
 
 ### A mod with no control stage
 

@@ -178,6 +178,42 @@ func checkFieldSet(t *testing.T, body []byte) {
 	}
 }
 
+// checkNoMachinePath is the shipping half: a real toolchain, on this machine,
+// and not one entry says where that was.
+func checkNoMachinePath(t *testing.T, m mapDoc) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range m.Functions {
+		if strings.HasPrefix(f.Src, "/") || strings.Contains(f.Src, ":") ||
+			strings.Contains(f.Src, `\`) || strings.Contains(f.Src, home) {
+			t.Errorf("%s is attributed to %q, a path on the machine that built it", f.Name, f.Src)
+		}
+		// Safe to ship and no use to anybody: these two toolchains name every
+		// directory they compile from, so one here is a rule that stopped
+		// matching what they write.
+		if strings.HasPrefix(f.Src, ".../") {
+			t.Errorf("%s is attributed to %q; nothing said which module that is in", f.Name, f.Src)
+		}
+	}
+}
+
+// checkSources asserts that each named function's file is spelled as wanted.
+func checkSources(t *testing.T, m mapDoc, want map[string]string) {
+	t.Helper()
+	got := map[string]string{}
+	for _, f := range m.Functions {
+		got[f.Name] = f.Src
+	}
+	for name, src := range want {
+		if got[name] != src {
+			t.Errorf("%s is attributed to %q, want %q", name, got[name], src)
+		}
+	}
+}
+
 // A GO GUEST, end to end: TinyGo compiles it, the map is built from what TinyGo
 // emitted, and the ranges land on the packaged file's real lines.
 //
@@ -211,13 +247,12 @@ func TestAGoGuestGetsADebugMapWithSourceLines(t *testing.T) {
 			"DWARF at these flags and the join should find most of them",
 			withSrc, len(m.Functions))
 	}
-	// The guest's own code, named from its own file.
-	for _, f := range m.Functions {
-		if strings.HasPrefix(f.Name, "main.") && f.Src != "" &&
-			!strings.HasSuffix(f.Src, ".go") {
-			t.Errorf("%s is attributed to %q", f.Name, f.Src)
-		}
-	}
+	checkNoMachinePath(t, m)
+	checkSources(t, m, map[string]string{
+		"main.onTick#wasmexport": "main.go",
+		"runtime.alloc":          "tinygo/src/runtime/gc_leaking.go",
+		"memcpy":                 "tinygo/lib/wasi-libc/libc-top-half/musl/src/string/memcpy.c",
+	})
 }
 
 // A RUST GUEST, on the same terms. Its release profile carries
@@ -265,4 +300,10 @@ func TestARustGuestGetsADebugMapWithDemangledNames(t *testing.T) {
 		t.Error("no entry carries a source position; the release profile's " +
 			"debug key is what puts DWARF in a Rust guest, and it is gone")
 	}
+	checkNoMachinePath(t, m)
+	checkSources(t, m, map[string]string{
+		"fk_on_tick":                 "examples/hello/src/lib.rs",
+		"fk_alloc":                   "fk/src/lib.rs",
+		"core::panicking::panic_fmt": "library/core/src/panicking.rs",
+	})
 }
